@@ -29,6 +29,9 @@ python3 -m http.server 8080
 
 ## Gameplay
 
+- Race against **3 AI opponents** (blue, yellow, purple) — your live position
+  (e.g. `2 / 4`) shows in the HUD. The AI rubber-bands slightly to keep the race
+  close, and bumping an opponent nudges you both.
 - Pass the 8 glowing gates **in order** (the next gate pulses gold).
 - Your lap timer starts when you pass the first gate; the start/finish gate
   completes the lap.

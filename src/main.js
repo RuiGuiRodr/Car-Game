@@ -5,6 +5,10 @@ const TRACK_RZ = 70;
 const TRACK_HALF_WIDTH = 8;
 const GATE_COUNT = 8;
 const WORLD_BOUND = 280;
+const START_T = 0.05;
+const GATE_T_STEP = (Math.PI * 2) / GATE_COUNT;
+const TRACK_PERIMETER = Math.PI * (3 * (TRACK_RX + TRACK_RZ) - Math.sqrt((3 * TRACK_RX + TRACK_RZ) * (TRACK_RX + 3 * TRACK_RZ)));
+const GATE_SPACING = TRACK_PERIMETER / GATE_COUNT;
 
 const state = {
   running: false,
@@ -12,6 +16,7 @@ const state = {
   lapTime: 0,
   bestLap: Number(localStorage.getItem('drift-circuit-best')) || null,
   gatesPassed: 0,
+  totalGates: 0,
   nextGate: 1,
   lapActive: false,
 };
@@ -29,6 +34,10 @@ let lastGateFlashTime = -10;
 
 function trackPoint(t) {
   return new THREE.Vector2(Math.cos(t) * TRACK_RX, Math.sin(t) * TRACK_RZ);
+}
+
+function trackTangent(t) {
+  return new THREE.Vector2(-Math.sin(t) * TRACK_RX, Math.cos(t) * TRACK_RZ).normalize();
 }
 
 function trackNormal(t) {
@@ -118,7 +127,7 @@ for (let i = 0; i < GATE_COUNT; i++) {
     })
   );
   gate.position.set(p.x, 4.4, p.y);
-  gate.rotation.y = Math.atan2(-Math.sin(t) * TRACK_RX, Math.cos(t) * TRACK_RZ) + Math.PI / 2;
+  gate.rotation.y = Math.atan2(-Math.sin(t) * TRACK_RX, Math.cos(t) * TRACK_RZ);
   scene.add(gate);
   gates.push({ mesh: gate, pos: new THREE.Vector2(p.x, p.y), index: i });
 }
@@ -185,56 +194,78 @@ for (let i = 0; i < 22; i++) {
   scene.add(building);
 }
 
-const carGroup = new THREE.Group();
-scene.add(carGroup);
-
-const bodyMat = new THREE.MeshStandardMaterial({ color: 0xd8402f, metalness: 0.55, roughness: 0.35 });
 const darkMat = new THREE.MeshStandardMaterial({ color: 0x17181c, metalness: 0.4, roughness: 0.6 });
 const glassMat = new THREE.MeshStandardMaterial({ color: 0x223244, metalness: 0.8, roughness: 0.15 });
-
-const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.62, 4.4), bodyMat);
-chassis.position.y = 0.72;
-chassis.castShadow = true;
-carGroup.add(chassis);
-
-const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.55, 2.1), glassMat);
-cabin.position.set(0, 1.28, -0.25);
-cabin.castShadow = true;
-carGroup.add(cabin);
-
-const spoiler = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.1, 0.5), darkMat);
-spoiler.position.set(0, 1.22, -2.05);
-spoiler.castShadow = true;
-carGroup.add(spoiler);
-
 const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfff6c8, emissive: 0xfff6c8, emissiveIntensity: 0.8 });
-for (const x of [-0.68, 0.68]) {
-  const light = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.1), headlightMat);
-  light.position.set(x, 0.78, 2.21);
-  carGroup.add(light);
-}
-
 const wheelGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.34, 18);
 const hubGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.36, 10);
 const hubMat = new THREE.MeshStandardMaterial({ color: 0xb9bec7, metalness: 0.85, roughness: 0.3 });
-const wheelMeshes = [];
-const steerGroups = [];
 
-for (const [x, z, front] of [[-1.02, 1.45, true], [1.02, 1.45, true], [-1.02, -1.45, false], [1.02, -1.45, false]]) {
-  const steerGroup = new THREE.Group();
-  steerGroup.position.set(x, 0.46, z);
-  const rollGroup = new THREE.Group();
-  const tire = new THREE.Mesh(wheelGeo, darkMat);
-  tire.rotation.z = Math.PI / 2;
-  tire.castShadow = true;
-  const hub = new THREE.Mesh(hubGeo, hubMat);
-  hub.rotation.z = Math.PI / 2;
-  rollGroup.add(tire, hub);
-  steerGroup.add(rollGroup);
-  carGroup.add(steerGroup);
-  wheelMeshes.push(rollGroup);
-  if (front) steerGroups.push(steerGroup);
+function buildCar(bodyColor) {
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, metalness: 0.55, roughness: 0.35 });
+
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.62, 4.4), bodyMat);
+  chassis.position.y = 0.72;
+  chassis.castShadow = true;
+  group.add(chassis);
+
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.55, 2.1), glassMat);
+  cabin.position.set(0, 1.28, -0.25);
+  cabin.castShadow = true;
+  group.add(cabin);
+
+  const spoiler = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.1, 0.5), darkMat);
+  spoiler.position.set(0, 1.22, -2.05);
+  spoiler.castShadow = true;
+  group.add(spoiler);
+
+  for (const x of [-0.68, 0.68]) {
+    const light = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.1), headlightMat);
+    light.position.set(x, 0.78, 2.21);
+    group.add(light);
+  }
+
+  const rollGroups = [];
+  const steerGroupList = [];
+  for (const [x, z, front] of [[-1.02, 1.45, true], [1.02, 1.45, true], [-1.02, -1.45, false], [1.02, -1.45, false]]) {
+    const steerGroup = new THREE.Group();
+    steerGroup.position.set(x, 0.46, z);
+    const rollGroup = new THREE.Group();
+    const tire = new THREE.Mesh(wheelGeo, darkMat);
+    tire.rotation.z = Math.PI / 2;
+    tire.castShadow = true;
+    const hub = new THREE.Mesh(hubGeo, hubMat);
+    hub.rotation.z = Math.PI / 2;
+    rollGroup.add(tire, hub);
+    steerGroup.add(rollGroup);
+    group.add(steerGroup);
+    rollGroups.push(rollGroup);
+    if (front) steerGroupList.push(steerGroup);
+  }
+
+  return { group, rollGroups, steerGroups: steerGroupList };
 }
+
+const playerCar = buildCar(0xd8402f);
+const carGroup = playerCar.group;
+scene.add(carGroup);
+
+const AI_DEFS = [
+  { color: 0x2a6bd8, lane: -3.2, speed: 35, phase: 0.0, startOffset: 0.30 },
+  { color: 0xf2c12e, lane: 0.4, speed: 39, phase: 2.1, startOffset: 0.55 },
+  { color: 0x8e44ad, lane: 3.2, speed: 43, phase: 4.2, startOffset: 0.80 },
+];
+const aiCars = AI_DEFS.map((def) => {
+  const built = buildCar(def.color);
+  scene.add(built.group);
+  return {
+    ...def,
+    car: built,
+    totalT: START_T + def.startOffset,
+    progress: def.startOffset / GATE_T_STEP,
+  };
+});
 
 const coneGeo = new THREE.ConeGeometry(0.45, 1.1, 10);
 const coneMat = new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.7 });
@@ -259,13 +290,15 @@ for (let i = 0; i < 26; i++) {
 }
 
 function resetCar() {
-  const start = trackPoint(Math.PI / 2);
+  const start = trackPoint(START_T);
   car.pos.set(start.x, start.y);
   car.vel.set(0, 0);
-  car.heading = 0;
+  const tangent = trackTangent(START_T);
+  car.heading = Math.atan2(tangent.x, tangent.y);
   car.steer = 0;
   state.lapTime = 0;
   state.gatesPassed = 0;
+  state.totalGates = 0;
   state.nextGate = 1;
   state.lapActive = false;
 }
@@ -332,8 +365,8 @@ function updateCar(dt) {
   carGroup.rotation.y = car.heading;
   carGroup.rotation.z = THREE.MathUtils.clamp(-vl * 0.012, -0.09, 0.09);
 
-  for (const w of wheelMeshes) w.rotation.x = car.wheelSpin;
-  for (const g of steerGroups) g.rotation.y = car.steer;
+  for (const w of playerCar.rollGroups) w.rotation.x = car.wheelSpin;
+  for (const g of playerCar.steerGroups) g.rotation.y = car.steer;
 
   for (const cone of cones) {
     if (!cone.knocked) {
@@ -401,6 +434,7 @@ function updateGates(dt, vf) {
         showGateFlash('GATE ' + state.gatesPassed + ' / ' + GATE_COUNT);
       }
     }
+    state.totalGates++;
     state.nextGate = (state.nextGate + 1) % GATE_COUNT;
   }
 
@@ -408,6 +442,42 @@ function updateGates(dt, vf) {
   const toGate = new THREE.Vector2(next.pos.x - car.pos.x, next.pos.y - car.pos.y).normalize();
   const wrongWay = fwd.dot(toGate) < -0.35 && vf > 6 && state.gatesPassed > 0;
   document.getElementById('wrong-way').style.opacity = wrongWay ? 1 : 0;
+}
+
+function playerProgressValue() {
+  const next = gates[state.nextGate];
+  const d = Math.hypot(next.pos.x - car.pos.x, next.pos.y - car.pos.y);
+  return state.totalGates + THREE.MathUtils.clamp(1 - d / GATE_SPACING, 0, 1) * 0.9;
+}
+
+function updateAi(dt, now) {
+  const playerProgress = playerProgressValue();
+  for (const ai of aiCars) {
+    const diff = ai.progress - playerProgress;
+    const band = THREE.MathUtils.clamp(1 - diff * 0.06, 0.85, 1.2);
+    const v = ai.speed * band + Math.sin(now * 0.0004 + ai.phase) * 1.5;
+
+    const ds = Math.hypot(Math.sin(ai.totalT) * TRACK_RX, Math.cos(ai.totalT) * TRACK_RZ);
+    ai.totalT += (v * dt) / Math.max(ds, 1);
+    ai.progress = (ai.totalT - START_T) / GATE_T_STEP;
+
+    const tMod = ((ai.totalT % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const tangent = trackTangent(tMod);
+    const pos = trackPoint(tMod).addScaledVector(trackNormal(tMod), ai.lane);
+    ai.car.group.position.set(pos.x, 0, pos.y);
+    ai.car.group.rotation.y = Math.atan2(tangent.x, tangent.y);
+    for (const w of ai.car.rollGroups) w.rotation.x += (v / 0.46) * dt;
+
+    const dx = car.pos.x - pos.x;
+    const dz = car.pos.y - pos.y;
+    const d = Math.hypot(dx, dz);
+    if (d < 2.7 && d > 0.001) {
+      car.pos.x += (dx / d) * (2.7 - d);
+      car.pos.y += (dz / d) * (2.7 - d);
+      car.vel.multiplyScalar(0.93);
+      carGroup.position.set(car.pos.x, 0, car.pos.y);
+    }
+  }
 }
 
 function formatTime(t) {
@@ -430,6 +500,10 @@ function updateHud(vf) {
   document.getElementById('lap-time').textContent = formatTime(state.lapTime);
   document.getElementById('best-time').textContent = formatTime(state.bestLap);
   document.getElementById('gate-count').textContent = state.gatesPassed + ' / ' + GATE_COUNT;
+  const playerProgress = playerProgressValue();
+  let position = 1;
+  for (const ai of aiCars) if (ai.progress > playerProgress) position++;
+  document.getElementById('pos-value').textContent = position + ' / ' + (aiCars.length + 1);
   const flash = document.getElementById('gate-flash');
   if (performance.now() / 1000 - lastGateFlashTime > 1.4) flash.style.opacity = 0;
 }
@@ -516,6 +590,7 @@ function animate() {
     const { vf } = updateCar(dt);
     state.lapTime += dt;
     updateGates(dt, vf);
+    updateAi(dt, now);
     updateHud(vf);
     updateAudio(vf);
     updateCamera(dt, vf);
