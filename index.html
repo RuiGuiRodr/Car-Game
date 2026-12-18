@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drift Circuit</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0e14; font-family: 'Segoe UI', system-ui, sans-serif; }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; }
+
+  #hud {
+    position: fixed; inset: 0; pointer-events: none; color: #fff;
+    text-shadow: 0 2px 8px rgba(0,0,0,.8);
+  }
+  #speedo {
+    position: absolute; right: 28px; bottom: 24px; text-align: right;
+  }
+  #speed-value { font-size: 64px; font-weight: 800; line-height: 1; letter-spacing: -2px; }
+  #speed-unit { font-size: 14px; opacity: .75; letter-spacing: 3px; }
+  #race-panel {
+    position: absolute; left: 28px; top: 24px; font-size: 15px;
+    background: rgba(8,12,20,.55); padding: 14px 18px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,.12); backdrop-filter: blur(6px);
+  }
+  #race-panel .row { display: flex; justify-content: space-between; gap: 26px; margin: 3px 0; }
+  #race-panel .label { opacity: .65; }
+  #race-panel .value { font-weight: 700; font-variant-numeric: tabular-nums; }
+  #gate-flash {
+    position: absolute; left: 50%; top: 18%; transform: translateX(-50%);
+    font-size: 26px; font-weight: 800; letter-spacing: 2px; opacity: 0;
+    transition: opacity .25s ease;
+  }
+  #controls-hint {
+    position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%);
+    font-size: 13px; opacity: .65; letter-spacing: .5px; white-space: nowrap;
+  }
+  kbd {
+    display: inline-block; padding: 1px 7px; border-radius: 5px; margin: 0 2px;
+    background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25);
+    font-family: inherit; font-size: 12px;
+  }
+
+  #start-overlay {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 18px;
+    background: radial-gradient(ellipse at center, rgba(20,28,48,.82), rgba(5,8,14,.95));
+    color: #fff; text-align: center; cursor: pointer; z-index: 10;
+  }
+  #start-overlay h1 {
+    font-size: 64px; font-weight: 900; letter-spacing: 4px;
+    background: linear-gradient(90deg, #ff5f6d, #ffc371);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  #start-overlay p { opacity: .8; font-size: 16px; line-height: 1.7; }
+  #start-overlay .press {
+    margin-top: 8px; font-weight: 700; letter-spacing: 3px; font-size: 14px;
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100% { opacity: .45 } 50% { opacity: 1 } }
+
+  #wrong-way {
+    position: absolute; left: 50%; top: 28%; transform: translateX(-50%);
+    font-size: 34px; font-weight: 900; color: #ff5f6d; letter-spacing: 4px;
+    opacity: 0; transition: opacity .3s;
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="hud">
+  <div id="race-panel">
+    <div class="row"><span class="label">LAP</span><span class="value" id="lap-time">0:00.00</span></div>
+    <div class="row"><span class="label">BEST</span><span class="value" id="best-time">--:--.--</span></div>
+    <div class="row"><span class="label">GATES</span><span class="value" id="gate-count">0 / 8</span></div>
+  </div>
+  <div id="gate-flash"></div>
+  <div id="wrong-way">WRONG WAY</div>
+  <div id="speedo">
+    <div id="speed-value">0</div>
+    <div id="speed-unit">KM/H</div>
+  </div>
+  <div id="controls-hint">
+    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive &nbsp; <kbd>Space</kbd> handbrake &nbsp; <kbd>R</kbd> reset &nbsp; <kbd>M</kbd> mute
+  </div>
+</div>
+
+<div id="start-overlay">
+  <h1>DRIFT CIRCUIT</h1>
+  <p>Drive through the glowing gates in order.<br>
+     Hold <b>Space</b> to break traction and drift.<br>
+     Beat your best lap &mdash; it's saved between runs.</p>
+  <div class="press">CLICK OR PRESS ENTER TO START</div>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
