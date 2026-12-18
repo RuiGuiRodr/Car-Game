@@ -10,15 +10,21 @@
   #app { position: fixed; inset: 0; }
   canvas { display: block; }
 
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none; z-index: 2;
+    background: radial-gradient(ellipse at center, transparent 52%, rgba(2,6,20,0.38) 100%);
+  }
+
   #hud {
-    position: fixed; inset: 0; pointer-events: none; color: #fff;
+    position: fixed; inset: 0; pointer-events: none; color: #fff; z-index: 3;
     text-shadow: 0 2px 8px rgba(0,0,0,.8);
   }
-  #speedo {
-    position: absolute; right: 28px; bottom: 24px; text-align: right;
-  }
+  #speedo { position: absolute; right: 28px; bottom: 24px; text-align: right; }
   #speed-value { font-size: 64px; font-weight: 800; line-height: 1; letter-spacing: -2px; }
-  #speed-unit { font-size: 14px; opacity: .75; letter-spacing: 3px; }
+  #speed-unit { font-size: 13px; opacity: .75; letter-spacing: 3px; }
+  #gear-value {
+    font-size: 30px; font-weight: 800; margin-top: 6px; color: #ffd34d;
+  }
   #race-panel {
     position: absolute; left: 28px; top: 24px; font-size: 15px;
     background: rgba(8,12,20,.55); padding: 14px 18px; border-radius: 12px;
@@ -28,9 +34,22 @@
   #race-panel .label { opacity: .65; }
   #race-panel .value { font-weight: 700; font-variant-numeric: tabular-nums; }
   #gate-flash {
-    position: absolute; left: 50%; top: 18%; transform: translateX(-50%);
+    position: absolute; left: 50%; top: 16%; transform: translateX(-50%);
     font-size: 26px; font-weight: 800; letter-spacing: 2px; opacity: 0;
     transition: opacity .25s ease;
+  }
+  #countdown {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 150px; font-weight: 900; letter-spacing: 6px; color: #ffd34d;
+  }
+  #wrong-way {
+    position: absolute; left: 50%; top: 28%; transform: translateX(-50%);
+    font-size: 34px; font-weight: 900; color: #ff5f6d; letter-spacing: 4px;
+    opacity: 0; transition: opacity .3s;
+  }
+  #minimap {
+    position: absolute; left: 28px; bottom: 24px; width: 170px; height: 170px;
+    background: rgba(8,12,20,.5); border: 1px solid rgba(255,255,255,.14); border-radius: 12px;
   }
   #controls-hint {
     position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%);
@@ -59,36 +78,35 @@
     animation: pulse 1.4s ease-in-out infinite;
   }
   @keyframes pulse { 0%,100% { opacity: .45 } 50% { opacity: 1 } }
-
-  #wrong-way {
-    position: absolute; left: 50%; top: 28%; transform: translateX(-50%);
-    font-size: 34px; font-weight: 900; color: #ff5f6d; letter-spacing: 4px;
-    opacity: 0; transition: opacity .3s;
-  }
 </style>
 <script type="importmap">
 {
   "imports": {
-    "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
   }
 }
 </script>
 </head>
 <body>
 <div id="app"></div>
+<div id="vignette"></div>
 
 <div id="hud">
   <div id="race-panel">
+    <div class="row"><span class="label">POS</span><span class="value" id="pos-value">4 / 4</span></div>
     <div class="row"><span class="label">LAP</span><span class="value" id="lap-time">0:00.00</span></div>
     <div class="row"><span class="label">BEST</span><span class="value" id="best-time">--:--.--</span></div>
-    <div class="row"><span class="label">POS</span><span class="value" id="pos-value">4 / 4</span></div>
     <div class="row"><span class="label">GATES</span><span class="value" id="gate-count">0 / 8</span></div>
   </div>
+  <canvas id="minimap" width="170" height="170"></canvas>
   <div id="gate-flash"></div>
+  <div id="countdown"></div>
   <div id="wrong-way">WRONG WAY</div>
   <div id="speedo">
     <div id="speed-value">0</div>
     <div id="speed-unit">KM/H</div>
+    <div id="gear-value">N</div>
   </div>
   <div id="controls-hint">
     <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive &nbsp; <kbd>Space</kbd> handbrake &nbsp; <kbd>R</kbd> reset &nbsp; <kbd>M</kbd> mute
@@ -97,9 +115,10 @@
 
 <div id="start-overlay">
   <h1>DRIFT CIRCUIT</h1>
-  <p>Drive through the glowing gates in order.<br>
-     Hold <b>Space</b> to break traction and drift.<br>
-     Beat your best lap &mdash; it's saved between runs.</p>
+  <p><b>3-2-1-GO</b>, then race 3 AI opponents around the circuit.<br>
+     Pass the glowing gates in order &mdash; the next one pulses gold.<br>
+     Hold <b>Space</b> to drift: skid marks, smoke, and faster cornering.<br>
+     Watch the barriers &mdash; they are solid now. Best lap is saved.</p>
   <div class="press">CLICK OR PRESS ENTER TO START</div>
 </div>
 
