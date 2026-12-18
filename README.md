@@ -47,16 +47,22 @@ python3 -m http.server 8080
 ## Graphics
 
 - Post-processing pipeline: **UnrealBloom**, **ACES filmic tone mapping**,
-  4x MSAA, and a CSS vignette.
+  4x MSAA, and a custom final pass adding **speed-based radial motion blur**,
+  chromatic aberration, film grain, and a shader vignette.
+- **Real scene reflections** on all car paint via a cube camera that captures
+  the actual environment (sky, track, gates) and refreshes periodically.
+- **Sun lens flare**, drifting cloud sprites, and a low-poly **mountain
+  horizon** with distance fog.
 - Procedural **sky shader** with sun disk and halo, matched scene fog.
 - Image-based lighting via a PMREM **room environment** for realistic
   reflections on the cars' clearcoat metallic paint.
 - Detailed car model: extruded sports-car silhouette, glass canopy, rear wing,
   splitter, exhaust pipes, emissive head- and taillights.
 - Canvas-generated textures: asphalt, grass, building windows, checkered
-  start arch.
+  start arch, braking marker boards.
 - Track built from geometry strips with constant width: white edge lines,
-  yellow center dashes, red/white barriers, grandstand.
+  yellow center dashes, red/white barriers, grandstands, pit wall, and tire
+  stacks at the corners. Static meshes are merged into single draw calls.
 
 ## Tech notes
 
