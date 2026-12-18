@@ -10,11 +10,6 @@
   #app { position: fixed; inset: 0; }
   canvas { display: block; }
 
-  #vignette {
-    position: fixed; inset: 0; pointer-events: none; z-index: 2;
-    background: radial-gradient(ellipse at center, transparent 52%, rgba(2,6,20,0.38) 100%);
-  }
-
   #hud {
     position: fixed; inset: 0; pointer-events: none; color: #fff; z-index: 3;
     text-shadow: 0 2px 8px rgba(0,0,0,.8);
@@ -90,7 +85,6 @@
 </head>
 <body>
 <div id="app"></div>
-<div id="vignette"></div>
 
 <div id="hud">
   <div id="race-panel">

@@ -3,7 +3,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const TRACK_RX = 120;
 const TRACK_RZ = 70;
@@ -76,10 +79,41 @@ renderer.toneMappingExposure = 1.05;
 document.getElementById('app').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0x9fc7e8, 240, 680);
+scene.fog = new THREE.Fog(0x9fc7e8, 260, 850);
 
 const camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.1, 1400);
 camera.position.set(0, 40, 160);
+
+const FinalShader = {
+  uniforms: { tDiffuse: { value: null }, uSpeed: { value: 0 }, uTime: { value: 0 } },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float uSpeed; uniform float uTime;
+    varying vec2 vUv;
+    float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec2 dir = vUv - 0.5;
+      float dist = length(dir);
+      float blur = uSpeed * uSpeed * 0.028 * dist;
+      vec3 col = texture2D(tDiffuse, vUv).rgb * 0.4;
+      for (int i = 1; i <= 4; i++) {
+        col += texture2D(tDiffuse, vUv - dir * blur * (float(i) / 4.0)).rgb * 0.15;
+      }
+      float ca = 0.0018 + uSpeed * 0.006 * dist;
+      col.r = mix(col.r, texture2D(tDiffuse, vUv + dir * ca).r, 0.85);
+      col.b = mix(col.b, texture2D(tDiffuse, vUv - dir * ca).b, 0.85);
+      col *= 1.0 - smoothstep(0.45, 0.95, dist) * 0.38;
+      col += (rand(vUv + fract(uTime)) - 0.5) * 0.035;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+};
 
 const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
   samples: 4,
@@ -88,9 +122,11 @@ const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.inn
 const composer = new EffectComposer(renderer, composerTarget);
 composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 composer.addPass(new RenderPass(scene, camera));
-const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.38, 0.55, 0.85);
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.45, 0.55, 0.85);
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
+const finalPass = new ShaderPass(FinalShader);
+composer.addPass(finalPass);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -149,6 +185,31 @@ sun.shadow.camera.far = 700;
 sun.shadow.bias = -0.0004;
 scene.add(sun);
 scene.add(sun.target);
+
+function flareTexture(innerAlpha) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const ctx = cv.getContext('2d');
+  const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,244,220,' + innerAlpha + ')');
+  grad.addColorStop(0.35, 'rgba(255,220,170,' + innerAlpha * 0.35 + ')');
+  grad.addColorStop(1, 'rgba(255,200,140,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const lensflare = new Lensflare();
+lensflare.addElement(new LensflareElement(flareTexture(0.9), 380, 0, new THREE.Color(0xfff2dd)));
+lensflare.addElement(new LensflareElement(flareTexture(0.35), 90, 0.4, new THREE.Color(0xffd9a0)));
+lensflare.addElement(new LensflareElement(flareTexture(0.3), 60, 0.65, new THREE.Color(0xaadcff)));
+lensflare.addElement(new LensflareElement(flareTexture(0.25), 110, 0.9, new THREE.Color(0xffc9a0)));
+const flareAnchor = new THREE.Object3D();
+flareAnchor.position.copy(SUN_DIR).multiplyScalar(820);
+flareAnchor.add(lensflare);
+scene.add(flareAnchor);
 
 function noiseCanvasTexture(size, base, speckles, count) {
   const cv = document.createElement('canvas');
@@ -216,31 +277,39 @@ scene.add(buildOffsetStrip(7.44, 7.72, 0.045, lineMat, 1));
 
 const dashGeo = new THREE.BoxGeometry(0.26, 0.02, 2.4);
 const dashMat = new THREE.MeshBasicMaterial({ color: 0xd8b23a });
+const dashGeos = [];
+const dashMatrix = new THREE.Matrix4();
 for (let i = 0; i < 120; i += 2) {
   const t = (i / 120) * Math.PI * 2;
   const c = trackPoint(t);
   const tan = trackTangent(t);
-  const dash = new THREE.Mesh(dashGeo, dashMat);
-  dash.position.set(c.x, 0.04, c.y);
-  dash.rotation.y = Math.atan2(tan.x, tan.y);
-  scene.add(dash);
+  const g = dashGeo.clone();
+  g.applyMatrix4(dashMatrix.makeRotationY(Math.atan2(tan.x, tan.y)).setPosition(c.x, 0.04, c.y));
+  dashGeos.push(g);
 }
+scene.add(new THREE.Mesh(mergeGeometries(dashGeos), dashMat));
 
 const barrierGeo = new THREE.BoxGeometry(0.6, 1.0, 4.2);
 const whiteBarMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.6 });
 const redBarMat = new THREE.MeshStandardMaterial({ color: 0xc43a3a, roughness: 0.6 });
+const whiteBarGeos = [];
+const redBarGeos = [];
+const barrierMatrix = new THREE.Matrix4();
 for (let i = 0; i < 96; i++) {
   const t = (i / 96) * Math.PI * 2;
   for (const side of [-1, 1]) {
     const n = trackNormal(t);
     const c = trackPoint(t).addScaledVector(n, side * TRACK_HALF_WIDTH);
-    const barrier = new THREE.Mesh(barrierGeo, i % 2 === 0 ? whiteBarMat : redBarMat);
-    barrier.position.set(c.x, 0.5, c.y);
-    barrier.rotation.y = Math.atan2(n.x, n.y) + Math.PI / 2;
-    barrier.castShadow = true;
-    scene.add(barrier);
+    const g = barrierGeo.clone();
+    g.applyMatrix4(barrierMatrix.makeRotationY(Math.atan2(n.x, n.y) + Math.PI / 2).setPosition(c.x, 0.5, c.y));
+    (i % 2 === 0 ? whiteBarGeos : redBarGeos).push(g);
   }
 }
+const whiteBarriers = new THREE.Mesh(mergeGeometries(whiteBarGeos), whiteBarMat);
+const redBarriers = new THREE.Mesh(mergeGeometries(redBarGeos), redBarMat);
+whiteBarriers.castShadow = true;
+redBarriers.castShadow = true;
+scene.add(whiteBarriers, redBarriers);
 
 function checkerTexture() {
   const cv = document.createElement('canvas');
@@ -297,6 +366,129 @@ roof.castShadow = true;
 stand.add(standBase, seats, roof);
 stand.position.set(TRACK_RX + 20, 0, 0);
 scene.add(stand);
+
+const stand2 = stand.clone();
+stand2.position.set(TRACK_RX + 20, 0, 48);
+scene.add(stand2);
+
+const pitWallMat = new THREE.MeshStandardMaterial({ color: 0xb9bfc9, roughness: 0.8 });
+const pitWallGeo = new THREE.BoxGeometry(4.4, 1.1, 0.4);
+const pitWallGeos = [];
+const pitWallMatrix = new THREE.Matrix4();
+for (let t = -0.15; t <= 0.15; t += 0.025) {
+  const c = trackPoint(t);
+  const n = trackNormal(t);
+  const tan = trackTangent(t);
+  const g = pitWallGeo.clone();
+  g.applyMatrix4(pitWallMatrix.makeRotationY(Math.atan2(tan.x, tan.y)).setPosition(c.x + n.x * 10.3, 0.55, c.y + n.y * 10.3));
+  pitWallGeos.push(g);
+}
+scene.add(new THREE.Mesh(mergeGeometries(pitWallGeos), pitWallMat));
+
+const tireGeo = new THREE.TorusGeometry(0.55, 0.22, 8, 16);
+const tireMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.9 });
+for (let i = 0; i < 16; i++) {
+  const half = i < 8 ? 0 : Math.PI;
+  const t = half + ((i % 8) / 8) * 0.55 + 0.03;
+  const n = trackNormal(t);
+  const c = trackPoint(t).addScaledVector(n, 9.7);
+  const stack = new THREE.Group();
+  for (let j = 0; j < 3; j++) {
+    const tire = new THREE.Mesh(tireGeo, tireMat);
+    tire.rotation.x = Math.PI / 2;
+    tire.position.set((Math.random() - 0.5) * 0.15, 0.24 + j * 0.42, (Math.random() - 0.5) * 0.15);
+    tire.castShadow = true;
+    stack.add(tire);
+  }
+  stack.position.set(c.x, 0, c.y);
+  scene.add(stack);
+}
+
+function boardTexture(text) {
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 64;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#f2f2f2';
+  ctx.fillRect(0, 0, 128, 64);
+  ctx.strokeStyle = '#111111';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, 122, 58);
+  ctx.fillStyle = '#111111';
+  ctx.font = '900 40px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 64, 34);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const boardPoleGeo = new THREE.BoxGeometry(0.1, 1.8, 0.1);
+const boardPoleMat = new THREE.MeshStandardMaterial({ color: 0x2b2f36 });
+for (const [cornerT, dist, label] of [[0, 0.2, '50'], [0, 0.36, '100'], [Math.PI, 0.2, '50'], [Math.PI, 0.36, '100']]) {
+  const t = cornerT - dist;
+  const c = trackPoint(t);
+  const n = trackNormal(t);
+  const tan = trackTangent(t);
+  const board = new THREE.Group();
+  const pole = new THREE.Mesh(boardPoleGeo, boardPoleMat);
+  pole.position.y = 0.9;
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.5, 0.75),
+    new THREE.MeshBasicMaterial({ map: boardTexture(label), side: THREE.DoubleSide })
+  );
+  sign.position.y = 2.0;
+  board.add(pole, sign);
+  board.position.set(c.x + n.x * 9.2, 0, c.y + n.y * 9.2);
+  board.rotation.y = Math.atan2(-tan.x, -tan.y);
+  scene.add(board);
+}
+
+const mountainMat = new THREE.MeshStandardMaterial({ color: 0x6f7f72, flatShading: true, roughness: 1 });
+for (let i = 0; i < 26; i++) {
+  const ang = (i / 26) * Math.PI * 2 + Math.random() * 0.15;
+  const R = 520 + Math.random() * 180;
+  const h = 55 + Math.random() * 115;
+  const base = 90 + Math.random() * 90;
+  const mountain = new THREE.Mesh(new THREE.ConeGeometry(base, h, 5 + Math.floor(Math.random() * 3)), mountainMat);
+  mountain.position.set(Math.cos(ang) * R, h / 2 - 3, Math.sin(ang) * R);
+  mountain.rotation.y = Math.random() * Math.PI;
+  scene.add(mountain);
+}
+
+function cloudTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 128;
+  const ctx = cv.getContext('2d');
+  for (let i = 0; i < 12; i++) {
+    const x = 40 + Math.random() * 176;
+    const y = 45 + Math.random() * 45;
+    const r = 18 + Math.random() * 32;
+    const grad = ctx.createRadialGradient(x, y, 2, x, y, r);
+    grad.addColorStop(0, 'rgba(255,255,255,0.5)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 128);
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const cloudTex = cloudTexture();
+const cloudGroup = new THREE.Group();
+for (let i = 0; i < 15; i++) {
+  const cloud = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: cloudTex, transparent: true, depthWrite: false, fog: true, opacity: 0.85,
+  }));
+  const ang = Math.random() * Math.PI * 2;
+  const R = 320 + Math.random() * 380;
+  cloud.position.set(Math.cos(ang) * R, 140 + Math.random() * 130, Math.sin(ang) * R);
+  const w = 130 + Math.random() * 160;
+  cloud.scale.set(w, w * 0.45, 1);
+  cloudGroup.add(cloud);
+}
+scene.add(cloudGroup);
 
 const gateGeo = new THREE.TorusGeometry(4.4, 0.35, 12, 40);
 const gates = [];
@@ -503,7 +695,7 @@ function buildCar(bodyColor) {
     if (front) steerGroupList.push(steerGroup);
   }
 
-  return { group, rollGroups, steerGroups: steerGroupList, tailMat };
+  return { group, rollGroups, steerGroups: steerGroupList, tailMat, paint };
 }
 
 const playerCar = buildCar(0xd8402f);
@@ -525,6 +717,23 @@ const aiCars = AI_DEFS.map((def) => {
     progress: def.startOffset / GATE_T_STEP,
   };
 });
+
+const cubeRT = new THREE.WebGLCubeRenderTarget(256, {
+  generateMipmaps: true,
+  minFilter: THREE.LinearMipmapLinearFilter,
+});
+const cubeCamera = new THREE.CubeCamera(1, 900, cubeRT);
+scene.add(cubeCamera);
+playerCar.paint.envMap = cubeRT.texture;
+playerCar.paint.envMapIntensity = 1.0;
+for (const ai of aiCars) ai.car.paint.envMap = cubeRT.texture;
+
+function captureEnvMap() {
+  carGroup.visible = false;
+  cubeCamera.position.set(car.pos.x, 1.4, car.pos.y);
+  cubeCamera.update(renderer, scene);
+  carGroup.visible = true;
+}
 
 const coneGeo = new THREE.ConeGeometry(0.45, 1.1, 10);
 const coneMat = new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.7 });
@@ -1083,13 +1292,16 @@ window.addEventListener('resize', () => {
 });
 
 let lastTime = performance.now();
+let frameCount = 0;
 
 function animate() {
   requestAnimationFrame(animate);
   const now = performance.now();
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
+  frameCount++;
 
+  let hudVf = 0;
   if (state.running) {
     if (state.countdown !== null) {
       const prev = state.countdown;
@@ -1108,6 +1320,7 @@ function animate() {
       updateAudio(0);
     } else {
       const res = updateCar(dt, false);
+      hudVf = res.vf;
       state.lapTime += dt;
       updateGates(dt, res.vf);
       updateAi(dt, now);
@@ -1122,6 +1335,12 @@ function animate() {
     camera.lookAt(0, 0, 0);
   }
 
+  cloudGroup.rotation.y += dt * 0.002;
+
+  if (frameCount % 240 === 0) captureEnvMap();
+  finalPass.uniforms.uSpeed.value = Math.min(Math.abs(hudVf) / 52, 1);
+  finalPass.uniforms.uTime.value = now / 1000;
+
   drawMinimap();
 
   sun.position.set(car.pos.x, 0, car.pos.y).addScaledVector(SUN_DIR, 220);
@@ -1132,4 +1351,5 @@ function animate() {
 }
 
 resetCar();
+captureEnvMap();
 animate();
